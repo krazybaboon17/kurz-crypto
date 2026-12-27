@@ -1,0 +1,130 @@
+# Hashing, HMAC, checksums, UUID v4 and secure randomness for Kurz.
+# Get it with: kurz install crypto
+#
+# Self-contained pure C implementation with zero external dependencies.
+
+use "crypto.c":
+    link windows "-lbcrypt"
+    kurz_crypto_md5(s: text): text
+    kurz_crypto_md5_bytes(data: [byte], len: int): text
+    kurz_crypto_sha1(s: text): text
+    kurz_crypto_sha1_bytes(data: [byte], len: int): text
+    kurz_crypto_sha256_bytes(data: [byte], len: int): text
+    kurz_crypto_sha512(s: text): text
+    kurz_crypto_sha512_bytes(data: [byte], len: int): text
+    kurz_crypto_hmac_md5(key: text, msg: text): text
+    kurz_crypto_hmac_sha1(key: text, msg: text): text
+    kurz_crypto_hmac_sha256(key: text, msg: text): text
+    kurz_crypto_hmac_sha512(key: text, msg: text): text
+    kurz_crypto_crc32(s: text): int
+    kurz_crypto_crc32_bytes(data: [byte], len: int): int
+    kurz_crypto_adler32(s: text): int
+    kurz_crypto_adler32_bytes(data: [byte], len: int): int
+    kurz_crypto_fnv1a_hex(s: text): text
+    kurz_crypto_random_bytes(out: [byte], len: int): bool
+    kurz_crypto_uuid4(): text
+    kurz_crypto_constant_time_equal(a: text, b: text): bool
+
+HEX_DIGITS :: "0123456789abcdef"
+
+# MD5 digest as 32 lowercase hex characters (for checksums/legacy compatibility, not passwords)
+md5(value: text): text = kurz_crypto_md5(value)
+md5_bytes(data: [int]): text = kurz_crypto_md5_bytes(data, data.length)
+
+# SHA-1 digest as 40 lowercase hex characters
+sha1(value: text): text = kurz_crypto_sha1(value)
+sha1_bytes(data: [int]): text = kurz_crypto_sha1_bytes(data, data.length)
+
+# SHA-256 digest of raw bytes (for text, Kurz also has built-in sha256(text))
+sha256_bytes(data: [int]): text = kurz_crypto_sha256_bytes(data, data.length)
+
+# SHA-512 digest as 128 lowercase hex characters
+sha512(value: text): text = kurz_crypto_sha512(value)
+sha512_bytes(data: [int]): text = kurz_crypto_sha512_bytes(data, data.length)
+
+# HMAC authentication codes
+hmac_md5(key: text, message: text): text = kurz_crypto_hmac_md5(key, message)
+hmac_sha1(key: text, message: text): text = kurz_crypto_hmac_sha1(key, message)
+hmac_sha256_hex(key: text, message: text): text = kurz_crypto_hmac_sha256(key, message)
+hmac_sha512(key: text, message: text): text = kurz_crypto_hmac_sha512(key, message)
+
+# IEEE 802.3 CRC32 checksum (unsigned 32-bit value returned as int)
+crc32(value: text): int = kurz_crypto_crc32(value)
+crc32_bytes(data: [int]): int = kurz_crypto_crc32_bytes(data, data.length)
+
+# Adler-32 checksum (RFC 1950)
+adler32(value: text): int = kurz_crypto_adler32(value)
+adler32_bytes(data: [int]): int = kurz_crypto_adler32_bytes(data, data.length)
+
+# FNV-1a 64-bit hash as 16 lowercase hex characters
+fnv1a_hex(value: text): text = kurz_crypto_fnv1a_hex(value)
+
+# Cryptographically secure random bytes (each 0..255)
+random_bytes(count: int): [int] =
+    if count < 0: fail("count cannot be negative, got {count}")
+    if count == 0: return []
+    out := [0] * count
+    if not kurz_crypto_random_bytes(out, count): fail("could not generate random bytes")
+    out
+
+# Cryptographically secure random hex string of byte_count bytes (2 * byte_count characters)
+random_hex(byte_count: int = 16): text =
+    if byte_count < 0: fail("byte_count cannot be negative, got {byte_count}")
+    raw := random_bytes(byte_count)
+    parts: [text] = []
+    for b in raw:
+        parts.add(HEX_DIGITS[(b >> 4) & 15])
+        parts.add(HEX_DIGITS[b & 15])
+    parts.join("")
+
+# Random UUID v4 string (RFC 4122), e.g. "550e8400-e29b-41d4-a716-446655440000"
+uuid4(): text =
+    id := kurz_crypto_uuid4()
+    if id == "": fail("could not generate UUID v4")
+    id
+
+# Compares two texts in constant time to prevent timing side-channel attacks
+constant_time_equal(a: text, b: text): bool = kurz_crypto_constant_time_equal(a, b)
+
+test "RFC test vectors for MD5, SHA-1, SHA-256 and SHA-512":
+    check(md5("") == "d41d8cd98f00b204e9800998ecf8427e")
+    check(md5("abc") == "900150983cd24fb0d6963f7d28e17f72")
+    check(md5_bytes("abc".bytes()) == md5("abc"))
+
+    check(sha1("") == "da39a3ee5e6b4b0d3255bfef95601890afd80709")
+    check(sha1("abc") == "a9993e364706816aba3e25717850c26c9cd0d89d")
+    check(sha1_bytes("abc".bytes()) == sha1("abc"))
+
+    check(sha256_bytes("abc".bytes()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+
+    check(sha512("abc") == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
+    check(sha512_bytes("abc".bytes()) == sha512("abc"))
+
+test "HMAC test vectors":
+    check(hmac_md5("key", "The quick brown fox jumps over the lazy dog") == "80070713463e7749b90c2dc24911e275")
+    check(hmac_sha1("key", "The quick brown fox jumps over the lazy dog") == "de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9")
+    check(hmac_sha256_hex("key", "The quick brown fox jumps over the lazy dog") == "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8")
+    check(hmac_sha512("key", "The quick brown fox jumps over the lazy dog") == "b42af09057bac1e2d41708e48a902e09b5ff7f12ab428a4fe86653c73dd248fb82f948a549f7b791a5b41915ee4d1ec3935357e4e2317250d0372afa2ebeeb3a")
+
+test "checksums":
+    check(crc32("123456789") == 0xCBF43926)
+    check(crc32_bytes("123456789".bytes()) == 0xCBF43926)
+    check(adler32("Wikipedia") == 0x11E60398)
+    check(fnv1a_hex("") == "cbf29ce484222325")
+    check(fnv1a_hex("a") == "af63dc4c8601ec8c")
+
+test "randomness, UUID v4 and constant-time compare":
+    a := random_bytes(32)
+    b := random_bytes(32)
+    check(a.length == 32 and b.length == 32 and a != b)
+    h := random_hex(16)
+    check(h.length == 32)
+
+    u1 := uuid4()
+    u2 := uuid4()
+    check(u1.length == 36 and u1 != u2)
+    check(u1.matches("[0-9a-f]\{8}-[0-9a-f]\{4}-4[0-9a-f]\{3}-[89ab][0-9a-f]\{3}-[0-9a-f]\{12}"))
+
+    check(constant_time_equal("secret", "secret"))
+    check(not constant_time_equal("secret", "secreT"))
+    check(not constant_time_equal("short", "longer"))
